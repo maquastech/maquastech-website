@@ -1543,7 +1543,7 @@ function isFormHTML(){
     teslimat='<div class="bolum"><div class="bolum-baslik"><span>Teslimatlar · '+te+' / '+sayi(f.adet)+' adet</span>'+
       (f.durum==="acik"&&yetkiKapat()?'<button class="btn btn-acik btn-kucuk" onclick="diyalogAc(\'kismi\')">+ Kısmi teslimat</button>':'')+'</div>'+
       (f.teslimatlar.length? f.teslimatlar.map(function(t,i){
-        return '<div class="teslimat-satir"><span><b>'+(i+1)+'. teslimat</b> · '+tarihYaz(t.tarih)+' · '+sayi(t.adet)+' adet'+(f.paraBirimi!=="TL"&&t.kur?' · kur '+t.kur:'')+(sayi(t.vade)&&fiyatGorur()?' · <span class="vade-yazi">vade '+vadeAdi(t.vade)+' → '+kisa(vadeTarihi(t))+'</span>':'')+'</span><span style="color:#a8a29e;font-size:12px">'+kacir(t.kim)+'</span></div>'; }).join("")
+        return '<div class="teslimat-satir"><span><b>'+(i+1)+'. teslimat</b> · '+tarihYaz(t.tarih)+' · '+sayi(t.adet)+' adet'+(f.paraBirimi!=="TL"&&t.kur?' · kur '+t.kur:'')+(sayi(t.vade)&&fiyatGorur()?' · <span class="vade-yazi">vade '+vadeAdi(t.vade)+' → '+kisa(vadeTarihi(t))+'</span>':'')+'</span><span style="display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;flex:none;max-width:48%"><span style="color:#a8a29e;font-size:12px">'+kacir(t.kim)+'</span>'+(teslimatDuzenlemeYetkisi(f)?'<button class="btn btn-acik btn-kucuk" onclick="teslimatDuzenleAc('+i+')">Düzenle</button>':'')+'</span></div>'; }).join("")
       : '<div class="ipucu" style="margin:0">Henüz teslimat yok.</div>')+'</div>';
   }
 
@@ -1668,6 +1668,16 @@ function diyalogHTML(){
       (function(){ var mv=String((musteri(f.musteriId)||{}).vade||"0"); return '<div><label for="d-vade">Ödeme vadesi</label><select id="d-vade">'+VADELER.map(function(a){ return '<option value="'+a[0]+'"'+(mv===a[0]?" selected":"")+'>'+a[1]+'</option>'; }).join("")+'</select><div class="ipucu">Vadeli ödemelerde ödeme gününden 3 gün önce yöneticiye bildirim gelir.</div></div>'; })()+
       (doviz?'<div><label for="d-kur">TCMB DÖVİZ SATIŞ KURU ('+f.paraBirimi+'/TL)</label><input id="d-kur" type="text" inputmode="decimal" autocomplete="off" placeholder="Fatura günü kuru"><div class="ipucu">Fatura günündeki TCMB döviz satış kuru. TL karşılığı bu kurla hesaplanır.</div></div>':'');
     buton = d.tur==="kapat"? '<button class="btn btn-yesil btn-tam" onclick="teslimatOnayla(true)">Siparişi kapat</button>' : '<button class="btn btn-tam" onclick="teslimatOnayla(false)">Teslimatı kaydet</button>';
+  } else if(d.tur==="teslimat-duzenle"){
+    var t=d.once, kurGoster=d.kurGoster, mv=String(sayi(t.vade));
+    baslik=(d.sira+1)+". teslimatı düzenle";
+    ic='<p class="ipucu" style="margin:0">Bu kayıt ayrı kaydedilir. Cari hesap, teslimat toplamı ve finans raporları yeni değerlere göre hesaplanır.'+(f.durum==="kapali"?' Sipariş kapalı kalır; yeni teslimat için siparişi yeniden aç.':'')+'</p>'+
+      '<div class="ikili"><div><label for="d-adet">Teslim edilen adet</label><input id="d-adet" type="text" inputmode="numeric" autocomplete="off" value="'+kacir(sayi(t.adet))+'"></div>'+
+      '<div><label for="d-tarih">Teslim tarihi</label><input id="d-tarih" type="date" value="'+kacir(t.tarih||"")+'"></div></div>'+
+      '<div><label for="d-vade">Ödeme vadesi</label><select id="d-vade">'+VADELER.map(function(a){ return '<option value="'+a[0]+'"'+(mv===a[0]?' selected':'')+'>'+a[1]+'</option>'; }).join("")+
+      (!VADELER.some(function(a){return a[0]===mv;})?'<option value="'+kacir(mv)+'" selected>'+kacir(vadeAdi(sayi(t.vade)))+'</option>':'')+'</select></div>'+
+      (kurGoster?'<div><label for="d-kur">TCMB DÖVİZ SATIŞ KURU ('+kacir(f.paraBirimi)+'/TL)</label><input id="d-kur" type="text" inputmode="decimal" autocomplete="off" value="'+kacir(String(t.kur||"").replace(".",","))+'"></div>':'');
+    buton='<div class="son-butonlar" style="margin:0;width:100%">'+(yonetici()?'<button class="btn btn-kirmizi" onclick="teslimatDuzenlemeKaydet(true)">Teslimatı sil</button>':'<button class="btn btn-acik" onclick="diyalogKapat()">Vazgeç</button>')+'<button class="btn" onclick="teslimatDuzenlemeKaydet(false)">Değişiklikleri kaydet</button></div>';
   } else if(d.tur==="iptal"){
     baslik="Siparişi iptal et";
     ic='<p style="margin:0;font-size:14px;color:var(--gri4)">İptal edilen sipariş açık işlerden çıkar. Daha önce yapılmış teslimatlar raporda kalır.</p>'+
@@ -2560,7 +2570,67 @@ document.addEventListener("keydown",function(o){ if(!document.getElementById("is
 function bakimFotoGoster(id,i){ var x=veri.bakimlar.filter(function(y){ return y.id===id; })[0]; if(x) fotoGoster(x.fotolar||[],i); }
 function dHata(m){ var e=document.getElementById("d-hata"); if(e) e.textContent=m; }
 
+/* Kayıtlı teslimatları, mevcut sipariş durumunu değiştirmeden düzelt. */
+function teslimatDuzenlemeYetkisi(is){
+  return !!(is && !is.silindi && (is.durum==="acik"||is.durum==="kapali") && yetkiKapat());
+}
+function teslimatDuzenleAc(sira){
+  var f=acikForm;
+  if(!f || !teslimatDuzenlemeYetkisi(f) || !Number.isInteger(sira) || !f.teslimatlar[sira]) return;
+  var is=veri.isler.filter(function(x){return x.id===f.id;})[0], t=f.teslimatlar[sira];
+  if(!teslimatDuzenlemeYetkisi(is) || is.durum!==f.durum || JSON.stringify(is.teslimatlar[sira])!==JSON.stringify(t)){
+    alert("Teslimat başka bir işlemde değişmiş. Siparişi tekrar açıp güncel kaydı kontrol et."); return;
+  }
+  diyalog={tur:"teslimat-duzenle",isId:is.id,sira:sira,once:JSON.parse(JSON.stringify(t)),durum:is.durum,kurGoster:!!(fiyatGorur()&&is.paraBirimi&&is.paraBirimi!=="TL"),paraBirimi:is.paraBirimi};
+  ciz();
+}
+function teslimatDuzenlemeKaydet(sil){
+  var d=diyalog, f=acikForm;
+  if(!d || d.tur!=="teslimat-duzenle" || !f || f.id!==d.isId || (sil&&!yonetici())) return;
+  var is=veri.isler.filter(function(x){return x.id===d.isId;})[0];
+  if(!teslimatDuzenlemeYetkisi(is)){dHata("Bu işlem için yetkin yok.");return;}
+  var t=is.teslimatlar[d.sira];
+  if(!t || is.durum!==d.durum || is.paraBirimi!==d.paraBirimi || JSON.stringify(t)!==JSON.stringify(d.once)){
+    dHata("Teslimat değişmiş. Pencereyi kapatıp siparişi yeniden aç.");return;
+  }
+  var eski=JSON.parse(JSON.stringify(t)), yeni=JSON.parse(JSON.stringify(t));
+  if(sil){
+    if(!confirm((d.sira+1)+". teslimat ("+sayi(t.adet)+" adet) silinsin mi? Cari hesap ve finans raporları güncellenecek."+(is.durum==="kapali"?" Sipariş kapalı kalacak.":"")))return;
+  }else{
+    var adet=sayi(document.getElementById("d-adet").value), tarih=document.getElementById("d-tarih").value;
+    var vade=sayi(document.getElementById("d-vade").value), kurEl=document.getElementById("d-kur");
+    if(!Number.isSafeInteger(adet)||adet<=0){dHata("Teslim edilen adet pozitif bir tam sayı olmalı.");return;}
+    if(!tarih || !/^\d{4}-\d{2}-\d{2}$/.test(tarih) || !tarihe(tarih)){dHata("Geçerli teslim tarihi gerekli.");return;}
+    if(!Number.isSafeInteger(vade)||vade<0){dHata("Geçerli ödeme vadesi gerekli.");return;}
+    yeni.adet=adet; yeni.tarih=tarih; yeni.vade=vade;
+    if(d.kurGoster){
+      if(!fiyatGorur() || !kurEl){dHata("Kur düzenleme yetkin yok.");return;}
+      var kur=sayi(kurEl.value);
+      if(!Number.isFinite(kur)||kur<=0){dHata("Dövizli siparişte pozitif TCMB döviz satış kuru gerekli.");return;}
+      yeni.kur=kur;
+    }
+    if(sayi(t.adet)===adet && t.tarih===tarih && sayi(t.vade)===vade && (!d.kurGoster||sayi(t.kur)===yeni.kur)){diyalogKapat();return;}
+    var toplam=teslimEdilen(is)-sayi(t.adet)+adet;
+    if(toplam>sayi(is.adet) && toplam>teslimEdilen(is) && !confirm("Yeni toplam ("+toplam+") sipariş adedinden ("+sayi(is.adet)+") fazla. Yine de kaydedilsin mi?"))return;
+  }
+  function ozet(x){return sayi(x.adet)+" adet · "+tarihYaz(x.tarih)+" · vade "+vadeAdi(x.vade)+(x.kur!=null?" · kur "+x.kur:"");}
+  if(sil){
+    is.teslimatlar.splice(d.sira,1);
+    gecmisEkle(is,(d.sira+1)+". teslimat silindi: "+ozet(eski));
+  }else{
+    is.teslimatlar[d.sira]=yeni;
+    gecmisEkle(is,(d.sira+1)+". teslimat düzenlendi: "+ozet(eski)+" → "+ozet(yeni));
+  }
+  if(kaydet()){
+    // Formdaki kaydedilmemiş diğer alanları koru; teslimat ve geçmişi güncel kayıtla eşitle.
+    f.teslimatlar=JSON.parse(JSON.stringify(is.teslimatlar));
+    f.gecmis=JSON.parse(JSON.stringify(is.gecmis));
+    diyalog=null; ciz();
+  }
+}
+
 function teslimatOnayla(kapat){
+  if(!yetkiKapat() || !acikForm || acikForm.durum!=="acik") return;
   var f=acikForm, adet=sayi(document.getElementById("d-adet").value), tarih=document.getElementById("d-tarih").value;
   var kurEl=document.getElementById("d-kur"), kur=kurEl? sayi(kurEl.value) : 1;
   var vEl=document.getElementById("d-vade"), vade=vEl? sayi(vEl.value) : 0;
@@ -2570,6 +2640,7 @@ function teslimatOnayla(kapat){
   if(kurEl && adet>0 && !kur){ dHata("Dövizli siparişte TCMB döviz satış kuru gerekli."); return; }
   if(adet>kalanAdet(f) && !confirm("Girilen adet ("+adet+") kalan adetten ("+kalanAdet(f)+") fazla. Yine de kaydedilsin mi?")) return;
   var is=veri.isler.filter(function(x){ return x.id===f.id; })[0];
+  if(!is || is.silindi || is.durum!=="acik"){ dHata("Sipariş artık açık değil. Güncel kaydı kontrol et."); return; }
   if(adet>0){
     is.teslimatlar.push({id:yeniId("t"),adet:adet,tarih:tarih,kur:kur,vade:vade,kim:kullanici.ad,zaman:new Date().toISOString()});
     gecmisEkle(is,(is.teslimatlar.length)+". teslimat · "+adet+" adet · "+tarihYaz(tarih)+(kurEl?" · kur "+kur:"")+" · vade "+vadeAdi(vade));
@@ -2584,7 +2655,9 @@ function iptalOnayla(){
   if(kaydet()){ diyalog=null; acikForm=null; ciz(); }
 }
 function yenidenAc(){
+  if(!yetkiKapat() || !acikForm) return;
   var is=veri.isler.filter(function(x){ return x.id===acikForm.id; })[0];
+  if(!is || is.silindi || (is.durum!=="kapali" && is.durum!=="iptal")) return;
   var once=is.durum; is.durum="acik";
   gecmisEkle(is, once==="iptal"?"İptal geri alındı":"Sipariş yeniden açıldı");
   var kodNot=once==="iptal"? kodCakismasiniCoz(is) : ""; if(kodNot) setTimeout(function(){ alert(kodNot); },50);
